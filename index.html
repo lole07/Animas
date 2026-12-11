@@ -6293,8 +6293,7 @@ function slides(){const L=[],add=(a,k)=>{try{if(a&&a[1]!=null)L.push([String(a[1
      add(BCI[6][1],'cura_b');            /* el cura sin cabeza con su farol   */
      add(BWI[6][1],'montana_abierta')}catch(e){}/* tras vencerlo: la montaña se abre */
  /* Jefe final: el rostro del monte (nivel 7) */
- try{add(BCI[7][0],'montana_abierta');   /* la capilla se abre como una herida en la montaña */
-     add(BCI[7][1],'rostro_emerge');     /* la tierra se parte, el rostro asoma  */
+ try{add(BCI[7][1],'rostro_emerge');     /* la tierra se parte, el rostro asoma  */
      add(BCI[7][2],'rostro_sube');       /* el rostro gigante se alza, el farol  */
      add(BWI[7][0],'luz_rostro');        /* la última luz atraviesa el rostro    */
      add(BWI[7][1],'abrazo_iglesia');    /* reencuentro con Luz                  */
@@ -7199,5 +7198,129 @@ TPY.anim=function(t,dt){if(!TPY.on||!TPY.ready)return;
 </script>
 
 
+
+<style id="v255-pad-css">
+body #mmC{top:auto!important;right:auto!important;left:calc(env(safe-area-inset-left,0px) + 12px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important}
+#v255-badge{position:fixed;right:8px;bottom:8px;z-index:2147483000;background:rgba(0,0,0,.7);color:#ffe2b0;font:12px/1.3 system-ui,sans-serif;padding:5px 10px;border-radius:8px;pointer-events:none;max-width:80vw}
+#ov button:focus,#ov select:focus,#ov input:focus,#ov a:focus{outline:2px solid #ffc070!important;outline-offset:3px;box-shadow:0 0 14px rgba(255,192,112,.55)!important}
+#v255-toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483000;background:rgba(10,10,14,.88);color:#ffe2b0;border:1px solid #ffc070;border-radius:10px;padding:8px 14px;font:14px/1.3 system-ui,sans-serif;pointer-events:none;opacity:0;transition:opacity .35s;max-width:90vw;text-align:center}
+#v255-dbg{position:fixed;left:8px;bottom:8px;z-index:2147483000;background:rgba(0,0,0,.82);color:#9fffe8;font:11px/1.35 monospace;padding:8px 10px;border-radius:8px;max-width:92vw;white-space:pre-wrap;pointer-events:none;display:none}
+</style>
+<script id="v255-gamepad">
+(()=>{
+'use strict';
+const real=navigator.getGamepads?navigator.getGamepads.bind(navigator):(navigator.webkitGetGamepads?navigator.webkitGetGamepads.bind(navigator):null);
+if(!real)return;
+const $=id=>document.getElementById(id);
+/* ---------- 1. Selección y normalización del mando ---------- */
+let lastIdx=-1;const layouts={};
+const score=g=>{let s=0;for(const b of g.buttons)if(b.pressed)s+=2;if(Math.abs(g.axes[0]||0)>.5)s++;if(Math.abs(g.axes[1]||0)>.5)s++;return s};
+function pick(){
+  let raw;try{raw=real()}catch(_){return null}
+  const list=[...raw].filter(g=>g&&g.connected&&g.buttons.length>=1);
+  if(!list.length)return null;
+  let best=null,bs=0;for(const g of list){const s=score(g);if(s>bs){bs=s;best=g}}
+  if(best){lastIdx=best.index;return best}
+  return list.find(g=>g.index===lastIdx)||list.find(g=>g.mapping==='standard')||list[0];
+}
+function norm(g){
+  if(g.mapping==='standard')return g;
+  const key=g.index+'|'+g.id;let L=layouts[key];
+  if(!L){ // aprende el layout en reposo: los gatillos descansan en -1
+    const trig=[],st=[];
+    g.axes.forEach((a,i)=>{if(i>=9)return;if(i>=2&&Math.abs(a+1)<.06&&trig.length<2)trig.push(i);else st.push(i)});
+    L=layouts[key]={trig,st};
+  }
+  const ax=[0,1,2,3].map(n=>L.st[n]===undefined?0:(g.axes[L.st[n]]||0));
+  const btn=Array.from(g.buttons,b=>({pressed:b.pressed,touched:b.touched,value:b.value}));
+  while(btn.length<17)btn.push({pressed:false,touched:false,value:0});
+  if(L.trig.length===2)L.trig.forEach((ai,j)=>{const v=Math.max(0,((g.axes[ai]||0)+1)/2);btn[6+j]={pressed:v>.3,touched:v>.05,value:v}});
+  return {id:g.id,index:g.index,connected:true,mapping:'standard',timestamp:g.timestamp,axes:ax,buttons:btn};
+}
+navigator.getGamepads=function(){const g=pick();return g?[norm(g)]:[]};
+const pad=()=>{const g=pick();return g?norm(g):null};
+
+/* ---------- 2. Aviso al conectar ---------- */
+const toast=document.createElement('div');toast.id='v255-toast';document.body.appendChild(toast);
+let tt;const say=t=>{toast.textContent=t;toast.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>toast.style.opacity=0,4200)};
+let known=false;
+addEventListener('gamepadconnected',e=>{known=true;say('🎮 Mando conectado: '+e.gamepad.id.slice(0,48)+' · Stick/cruceta para moverte por los menús, A para elegir')});
+addEventListener('gamepaddisconnected',()=>{known=false;say('🎮 Mando desconectado')});
+
+/* ---------- 3. Navegación de menús con el mando ---------- */
+const vis=el=>{const r=el.getBoundingClientRect();if(r.width<2||r.height<2)return false;const c=getComputedStyle(el);return c.visibility!=='hidden'&&c.display!=='none'&&c.pointerEvents!=='none'&&+c.opacity>.05};
+const rootOf=el=>{for(let p=el;p&&p!==document.body;p=p.parentElement)if(getComputedStyle(p).position==='fixed')return p;return document.body};
+function overlay(){
+  const els=[...document.querySelectorAll('button,select,input[type=range],input[type=checkbox],[role=button]')].filter(e=>!e.disabled&&!e.closest('#tbar,.tb,#v255-dbg')&&vis(e));
+  if(!els.length)return null;
+  const gr=new Map();for(const e of els){const r=rootOf(e);if(!gr.has(r))gr.set(r,[]);gr.get(r).push(e)}
+  let br=null,bz=-1e9;for(const [r] of gr){const z=parseInt(getComputedStyle(r).zIndex)||0;if(z>=bz){bz=z;br=r}}
+  return {root:br,els:gr.get(br)};
+}
+const key=(type,code)=>dispatchEvent(new KeyboardEvent(type,{code,key:code,bubbles:true,cancelable:true}));
+const tap=code=>{key('keydown',code);key('keyup',code)};
+function move(dx,dy){
+  const o=overlay();if(!o)return;
+  const ae=document.activeElement,cur=o.els.includes(ae)?ae:null;
+  if(!cur){o.els[0].focus();return}
+  if(dx&&cur.matches('input[type=range]')){const s=+cur.step||1,mn=+cur.min||0,mx=cur.max===''?100:+cur.max;cur.value=Math.min(mx,Math.max(mn,+cur.value+dx*s*Math.max(1,Math.round((mx-mn)/(s*20)))));cur.dispatchEvent(new Event('input',{bubbles:true}));cur.dispatchEvent(new Event('change',{bubbles:true}));return}
+  if(dx&&cur.tagName==='SELECT'){cur.selectedIndex=Math.min(cur.options.length-1,Math.max(0,cur.selectedIndex+dx));cur.dispatchEvent(new Event('input',{bubbles:true}));cur.dispatchEvent(new Event('change',{bubbles:true}));return}
+  const cr=cur.getBoundingClientRect(),cx=cr.left+cr.width/2,cy=cr.top+cr.height/2;
+  let best=null,bs=1e9;
+  for(const e of o.els){if(e===cur)continue;const b=e.getBoundingClientRect(),x=b.left+b.width/2-cx,y=b.top+b.height/2-cy;
+    const along=dx?x*dx:y*dy,across=dx?Math.abs(y):Math.abs(x);if(along<=4)continue;const s=along+across*2.2;if(s<bs){bs=s;best=e}}
+  if(!best&&dy){const sorted=[...o.els].sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);best=dy>0?sorted[0]:sorted[sorted.length-1]}
+  if(best){best.focus();try{best.scrollIntoView({block:'nearest'})}catch(_){}}
+}
+function accept(){
+  const o=overlay(),ae=document.activeElement;
+  if(o&&o.els.includes(ae)){ae.click();return}
+  tap('Enter');if(o)o.els[0].focus();
+}
+const inPlay=()=>{try{return S==='play'}catch(_){return false}};
+const cineOn=()=>['vids','vicbtn','iN','iS'].some(id=>{const e=$(id);return e&&vis(e)});
+const prev={},rep={};let prevPlay=true,wasOv=false;
+function edge(name,on,now,first=380,every=140){
+  if(!on){prev[name]=0;return false}
+  if(!prev[name]){prev[name]=1;rep[name]=now+first;return true}
+  if(now>=rep[name]){rep[name]=now+every;return true}return false;
+}
+function tick(now){
+  requestAnimationFrame(tick);
+  const g=pad();
+  if(g&&!known){known=true;say('🎮 Mando detectado: '+g.id.slice(0,48))}
+  const play=inPlay();
+  if(!g){prevPlay=play;return}
+  const B=i=>!!(g.buttons[i]&&g.buttons[i].pressed),ax=g.axes[0]||0,ay=g.axes[1]||0;
+  const stable=!play&&!prevPlay;   // evita reaccionar al mismo botón que acaba de pausar/reanudar
+  const cine=play&&cineOn();
+  const act=stable||cine;
+  const L=edge('l',act&&(B(14)||ax<-.6),now),R=edge('r',act&&(B(15)||ax>.6),now),
+        U=edge('u',act&&(B(12)||ay<-.6),now),D=edge('d',act&&(B(13)||ay>.6),now),
+        A=edge('a',act&&B(0),now,1e9),Bk=edge('b',stable&&B(1),now,1e9),St=edge('s',stable&&B(9),now,1e9);
+  if(!cine){if(L)move(-1,0);if(R)move(1,0);if(U)move(0,-1);if(D)move(0,1)}
+  if(A)accept();
+  if(Bk)tap('Escape');
+  if(St&&!A)tap('Escape');
+  prevPlay=play;
+}
+requestAnimationFrame(tick);
+
+/* ---------- 4. Diagnóstico: F9 muestra lo que ve el navegador ---------- */
+const dbg=document.createElement('div');dbg.id='v255-dbg';document.body.appendChild(dbg);let dbgOn=0;
+addEventListener('keydown',e=>{if(e.code==='F9'){dbgOn=!dbgOn;dbg.style.display=dbgOn?'block':'none'}});
+setInterval(()=>{if(!dbgOn)return;let raw;try{raw=[...real()].filter(Boolean)}catch(_){raw=[]}
+  if(!raw.length){dbg.textContent='Sin mandos visibles. Pulsa un botón del mando con esta pestaña en primer plano.';return}
+  dbg.textContent=raw.map(g=>'#'+g.index+' '+g.id+'\nmapping: '+(g.mapping||'(no estándar)')+'\nejes: '+g.axes.map(a=>a.toFixed(2)).join(' ')+'\nbotones: '+g.buttons.map((b,i)=>b.pressed?i:'').filter(x=>x!=='').join(',')).join('\n\n')},150);
+/* ---------- 5. Insignia de estado (visible solo fuera de la partida) ---------- */
+const bd=document.createElement('div');bd.id='v255-badge';document.body.appendChild(bd);
+setInterval(()=>{let raw=[];try{raw=[...real()].filter(Boolean)}catch(_){}
+  const g=raw.find(x=>x.connected);let t;
+  if(!document.hasFocus())t='🎮 Haz clic en la página para activar el mando';
+  else if(!g)t='🎮 Sin mando detectado · pulsa un botón del mando (F9 = diagnóstico)';
+  else t='🎮 '+g.id.slice(0,42)+(g.mapping==='standard'?'':' · mapeo no estándar');
+  bd.textContent=t;bd.style.display=inPlay()?'none':'block'},400);
+})();
+</script>
 
 </body></html>
